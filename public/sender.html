@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Live Sender Tracking</title>
+  <style>
+    :root {
+      --bg: #f3efe5;
+      --panel: rgba(255, 252, 246, 0.92);
+      --ink: #18230f;
+      --muted: #5b6650;
+      --accent: #2f7d32;
+      --accent-strong: #1b5e20;
+      --danger: #b3261e;
+      --border: rgba(24, 35, 15, 0.12);
+      --shadow: 0 20px 45px rgba(24, 35, 15, 0.12);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Georgia, "Times New Roman", serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at top left, rgba(93, 156, 89, 0.2), transparent 35%),
+        radial-gradient(circle at bottom right, rgba(195, 143, 76, 0.18), transparent 30%),
+        linear-gradient(135deg, #f3efe5 0%, #e8dfcf 100%);
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+
+    .shell {
+      width: min(720px, 100%);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      backdrop-filter: blur(8px);
+    }
+
+    .hero {
+      padding: 28px 28px 18px;
+      background: linear-gradient(135deg, rgba(47, 125, 50, 0.12), rgba(195, 143, 76, 0.12));
+      border-bottom: 1px solid var(--border);
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: clamp(2rem, 4vw, 3rem);
+      line-height: 1;
+    }
+
+    .hero p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 1rem;
+    }
+
+    .content {
+      padding: 28px;
+      display: grid;
+      gap: 18px;
+    }
+
+    .card {
+      background: rgba(255, 255, 255, 0.75);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+    }
+
+    .label {
+      font-size: 0.78rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    .status {
+      font-size: 1.1rem;
+      font-weight: 700;
+    }
+
+    .status.live {
+      color: var(--accent-strong);
+    }
+
+    .status.error {
+      color: var(--danger);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px;
+    }
+
+    .value {
+      font-size: 1.1rem;
+      font-weight: 700;
+      word-break: break-word;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    button {
+      border: 0;
+      border-radius: 999px;
+      padding: 13px 18px;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.18s ease, opacity 0.18s ease, background 0.18s ease;
+    }
+
+    button:hover {
+      transform: translateY(-1px);
+    }
+
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .primary {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    .secondary {
+      background: #e8dfcf;
+      color: var(--ink);
+    }
+
+    .hint {
+      color: var(--muted);
+      font-size: 0.95rem;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <section class="hero">
+      <h1>Sender Live Tracking</h1>
+      <p>Keep this page open on the sender device to share its live location with the receiver page.</p>
+    </section>
+
+    <section class="content">
+      <article class="card">
+        <div class="label">Tracking Status</div>
+        <div id="status" class="status">Waiting to start</div>
+        <div id="connectionInfo" class="hint" style="margin-top:10px;">Connecting to server...</div>
+      </article>
+
+      <section class="grid">
+        <article class="card">
+          <div class="label">Latitude</div>
+          <div id="latitude" class="value">-</div>
+        </article>
+        <article class="card">
+          <div class="label">Longitude</div>
+          <div id="longitude" class="value">-</div>
+        </article>
+        <article class="card">
+          <div class="label">Accuracy</div>
+          <div id="accuracy" class="value">-</div>
+        </article>
+        <article class="card">
+          <div class="label">Updated At</div>
+          <div id="updatedAt" class="value">-</div>
+        </article>
+      </section>
+
+      <article class="card">
+        <div class="actions">
+          <button id="startBtn" class="primary">Start Live Tracking</button>
+          <button id="stopBtn" class="secondary" disabled>Stop Tracking</button>
+        </div>
+      </article>
+
+      <article class="card hint">
+        Allow browser location permission when prompted. The sender will stream updates automatically while this page remains open.
+      </article>
+    </section>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    const statusEl = document.getElementById("status");
+    const latitudeEl = document.getElementById("latitude");
+    const longitudeEl = document.getElementById("longitude");
+    const accuracyEl = document.getElementById("accuracy");
+    const updatedAtEl = document.getElementById("updatedAt");
+    const connectionInfoEl = document.getElementById("connectionInfo");
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+
+    let watchId = null;
+
+    function setStatus(message, type) {
+      statusEl.textContent = message;
+      statusEl.className = "status" + (type ? " " + type : "");
+    }
+
+    function updateFields(payload) {
+      latitudeEl.textContent = payload.latitude.toFixed(6);
+      longitudeEl.textContent = payload.longitude.toFixed(6);
+      accuracyEl.textContent = Math.round(payload.accuracy) + " meters";
+      updatedAtEl.textContent = new Date(payload.timestamp).toLocaleTimeString();
+    }
+
+    function emitLocation(position) {
+      const payload = {
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+        accuracy: position.coords.accuracy,
+        timestamp: Date.now()
+      };
+
+      updateFields(payload);
+      socket.emit("location", payload);
+      setStatus("Live location is being shared", "live");
+    }
+
+    function handleError(error) {
+      const onSecureLocalhost =
+        window.location.protocol === "https:" ||
+        window.location.hostname === "localhost" ||
+        window.location.hostname === "127.0.0.1";
+
+      const messages = {
+        1: "Location permission was denied.",
+        2: "Location is unavailable right now.",
+        3: "Location request timed out."
+      };
+
+      let message = messages[error.code] || "Unable to read location.";
+
+      if (error.code === 1 && !onSecureLocalhost) {
+        message += " Try opening sender on localhost or HTTPS.";
+      }
+
+      setStatus(message, "error");
+    }
+
+    function startTracking() {
+      if (!navigator.geolocation) {
+        setStatus("This browser does not support geolocation.", "error");
+        return;
+      }
+
+      if (watchId !== null) {
+        return;
+      }
+
+      setStatus("Requesting location access...");
+
+      watchId = navigator.geolocation.watchPosition(emitLocation, handleError, {
+        enableHighAccuracy: true,
+        maximumAge: 0,
+        timeout: 10000
+      });
+
+      startBtn.disabled = true;
+      stopBtn.disabled = false;
+    }
+
+    function stopTracking() {
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+      setStatus("Tracking stopped");
+    }
+
+    startBtn.addEventListener("click", startTracking);
+    stopBtn.addEventListener("click", stopTracking);
+
+    socket.on("connect", () => {
+      connectionInfoEl.textContent = "Server connected";
+      if (watchId === null) {
+        setStatus("Connected. Ready to start tracking.");
+      }
+    });
+
+    socket.on("disconnect", () => {
+      connectionInfoEl.textContent = "Server disconnected";
+      setStatus("Connection lost. Trying to reconnect...", "error");
+    });
+
+    socket.on("connect_error", () => {
+      connectionInfoEl.textContent = "Could not connect to the server";
+      setStatus("Server connection failed.", "error");
+    });
+  </script>
+</body>
+</html>

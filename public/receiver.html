@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Live Receiver Tracking</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  >
+  <style>
+    :root {
+      --bg: #e7efe8;
+      --panel: rgba(251, 255, 251, 0.9);
+      --ink: #14281d;
+      --muted: #577066;
+      --accent: #0f766e;
+      --accent-soft: rgba(15, 118, 110, 0.14);
+      --border: rgba(20, 40, 29, 0.12);
+      --shadow: 0 24px 50px rgba(20, 40, 29, 0.14);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Trebuchet MS", Verdana, sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at top left, rgba(15, 118, 110, 0.16), transparent 30%),
+        radial-gradient(circle at top right, rgba(191, 219, 254, 0.18), transparent 28%),
+        linear-gradient(160deg, #eef5ef 0%, #dfe9e1 100%);
+      padding: 20px;
+    }
+
+    .layout {
+      max-width: 1180px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 320px minmax(0, 1fr);
+      gap: 18px;
+    }
+
+    .panel,
+    .map-shell {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(8px);
+    }
+
+    .panel {
+      padding: 22px;
+      display: grid;
+      gap: 14px;
+      align-content: start;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(1.9rem, 4vw, 2.7rem);
+      line-height: 1.05;
+    }
+
+    .subtle,
+    .meta-label {
+      color: var(--muted);
+    }
+
+    .meta-card {
+      padding: 16px;
+      border-radius: 18px;
+      border: 1px solid var(--border);
+      background: #fff;
+    }
+
+    .meta-label {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      margin-bottom: 8px;
+    }
+
+    .meta-value {
+      font-size: 1.05rem;
+      font-weight: 700;
+      word-break: break-word;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      width: fit-content;
+      padding: 10px 14px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .badge.offline {
+      background: rgba(180, 83, 9, 0.14);
+      color: #9a4d12;
+    }
+
+    .map-shell {
+      padding: 14px;
+    }
+
+    #map {
+      width: 100%;
+      min-height: 75vh;
+      border-radius: 18px;
+      overflow: hidden;
+    }
+
+    @media (max-width: 860px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+
+      #map {
+        min-height: 58vh;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="layout">
+    <aside class="panel">
+      <div>
+        <h1>Receiver Dashboard</h1>
+        <p class="subtle">Watch the sender move in real time. The newest known location appears as soon as this page connects.</p>
+      </div>
+
+      <div id="connectionBadge" class="badge offline">Waiting for sender</div>
+      <p id="mapStatus" class="subtle">Loading map...</p>
+
+      <section class="meta-card">
+        <div class="meta-label">Latitude</div>
+        <div id="latitude" class="meta-value">-</div>
+      </section>
+
+      <section class="meta-card">
+        <div class="meta-label">Longitude</div>
+        <div id="longitude" class="meta-value">-</div>
+      </section>
+
+      <section class="meta-card">
+        <div class="meta-label">Accuracy</div>
+        <div id="accuracy" class="meta-value">-</div>
+      </section>
+
+      <section class="meta-card">
+        <div class="meta-label">Last Update</div>
+        <div id="updatedAt" class="meta-value">-</div>
+      </section>
+    </aside>
+
+    <section class="map-shell">
+      <div id="map"></div>
+    </section>
+  </main>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    const badgeEl = document.getElementById("connectionBadge");
+    const mapStatusEl = document.getElementById("mapStatus");
+    const latitudeEl = document.getElementById("latitude");
+    const longitudeEl = document.getElementById("longitude");
+    const accuracyEl = document.getElementById("accuracy");
+    const updatedAtEl = document.getElementById("updatedAt");
+    const hasLeaflet = typeof window.L !== "undefined";
+
+    let map = null;
+
+    if (hasLeaflet) {
+      map = L.map("map").setView([20.5937, 78.9629], 5);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "&copy; OpenStreetMap contributors"
+      }).addTo(map);
+      mapStatusEl.textContent = "Map loaded";
+    } else {
+      mapStatusEl.textContent = "Map library did not load. Live coordinates will still appear below.";
+      document.getElementById("map").innerHTML =
+        '<div style="height:100%;min-height:240px;display:grid;place-items:center;padding:24px;text-align:center;color:#577066;background:#f6fbf7;border-radius:18px;">Map unavailable right now, but live coordinates can still update in this panel.</div>';
+    }
+
+    let marker = null;
+    let accuracyCircle = null;
+
+    function setBadge(message, isLive) {
+      badgeEl.textContent = message;
+      badgeEl.className = "badge" + (isLive ? "" : " offline");
+    }
+
+    function renderLocation(payload) {
+      const latLng = [payload.latitude, payload.longitude];
+
+      latitudeEl.textContent = payload.latitude.toFixed(6);
+      longitudeEl.textContent = payload.longitude.toFixed(6);
+      accuracyEl.textContent = Math.round(payload.accuracy) + " meters";
+      updatedAtEl.textContent = new Date(payload.timestamp).toLocaleString();
+
+      if (map) {
+        if (!marker) {
+          marker = L.marker(latLng).addTo(map);
+        } else {
+          marker.setLatLng(latLng);
+        }
+
+        marker.bindPopup("Sender is here").openPopup();
+
+        if (!accuracyCircle) {
+          accuracyCircle = L.circle(latLng, {
+            radius: payload.accuracy,
+            color: "#0f766e",
+            fillColor: "#14b8a6",
+            fillOpacity: 0.18
+          }).addTo(map);
+        } else {
+          accuracyCircle.setLatLng(latLng);
+          accuracyCircle.setRadius(payload.accuracy);
+        }
+
+        map.flyTo(latLng, 16, { duration: 1.2 });
+        mapStatusEl.textContent = "Map receiving live updates";
+      }
+
+      setBadge("Live tracking active", true);
+    }
+
+    socket.on("latest-location", renderLocation);
+    socket.on("location", renderLocation);
+
+    socket.on("connect", () => {
+      setBadge("Connected. Waiting for sender", false);
+    });
+
+    socket.on("disconnect", () => {
+      setBadge("Disconnected from server", false);
+    });
+  </script>
+</body>
+</html>
